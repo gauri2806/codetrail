@@ -1,10 +1,9 @@
 import Database from 'better-sqlite3'
 import path from 'node:path'
 
-const databasePath = path.resolve(
-    process.cwd(),
-    'codetrail.sqlite',
-)
+const databasePath = process.env.DATABASE_PATH
+    ? path.resolve(process.env.DATABASE_PATH)
+    : path.resolve(process.cwd(), 'codetrail.sqlite')
 
 const db = new Database(databasePath)
 

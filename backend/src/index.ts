@@ -20,6 +20,6 @@ app.use('/auth', authRoutes)
 app.use('/api', userRoutes)
 app.use('/api/github', githubSyncRoutes)
 
-app.listen(PORT, '127.0.0.1', () => {
-    console.log(`CodeTrail backend running at http://127.0.0.1:${PORT}`)
+app.listen(PORT, '0.0.0.0', () => {
+    console.log(`CodeTrail backend running on port ${PORT}`)
 })
