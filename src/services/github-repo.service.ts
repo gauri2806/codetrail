@@ -1,7 +1,7 @@
 
 import type { Repository } from '../types/repository'
 
-const BACKEND_URL = 'http://127.0.0.1:4000'
+import { BACKEND_URL } from '../config/environment'
 
 interface GitHubRepositoryResponse {
     id: number

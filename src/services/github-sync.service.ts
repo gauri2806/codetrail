@@ -2,7 +2,7 @@
 import type { Submission } from '../types/submission'
 import { generateProblemReadme } from './readme.service'
 
-const BACKEND_URL = 'http://127.0.0.1:4000'
+import { BACKEND_URL } from '../config/environment'
 
 interface GitHubSyncResponse {
     success: boolean

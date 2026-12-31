@@ -3,6 +3,8 @@ import type { Submission } from '../types/submission'
 import { generateCodeHash } from '../services/hash.service'
 import { syncSubmission } from '../services/github-sync.service'
 
+import { BACKEND_URL } from '../config/environment'
+
 chrome.runtime.onInstalled.addListener(() => {
     console.log('CodeTrail installed successfully!')
 })
@@ -31,7 +33,7 @@ async function pollGitHubAuthorization() {
         }
 
         const response = await fetch(
-            'http://127.0.0.1:4000/auth/github/poll',
+            `${BACKEND_URL}/auth/github/poll`,
             {
                 method: 'POST',
                 headers: {
@@ -115,7 +117,7 @@ chrome.runtime.onMessage.addListener(
             const startGitHubAuth = async () => {
                 try {
                     const response = await fetch(
-                        'http://127.0.0.1:4000/auth/github/start',
+                        `${BACKEND_URL}/auth/github/start`,
                         {
                             method: 'POST',
                         },
