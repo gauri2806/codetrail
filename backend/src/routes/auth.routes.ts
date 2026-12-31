@@ -48,7 +48,7 @@ router.post('/github/start', (_req, res) => {
         state,
         code_challenge: codeChallenge,
         code_challenge_method: 'S256',
-        scope: 'offline_access',
+        scope: 'repo offline_access',
     })
 
     return res.json({
