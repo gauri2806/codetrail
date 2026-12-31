@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+*.log
+backend/*.sqlite
+backend/*.sqlite-shm
+backend/*.sqlite-wal
+# Local SQLite database files
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

@@ -4,10 +4,20 @@ export type SubmissionStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED'
 export type SyncStatus = 'PENDING' | 'SYNCED' | 'FAILED'
 
 export interface SubmissionDestination {
-  repository: string
-  folder: string
-  fileName: string
-  filePath: string
+    repository: string
+    folder: string
+    problemFolderPath?: string
+    fileName: string
+    filePath: string
+    readmePath?: string
+}
+
+export interface ProblemDetails {
+    problemNumber: string
+    title: string
+    statement: string
+    examples: string[]
+    constraints: string[]
 }
 
 export interface Submission {
@@ -19,6 +29,9 @@ export interface Submission {
   language: string
   mode: string
 
+  problemDetails?: ProblemDetails
+  problemUrl?: string
+
   status: SubmissionStatus
 
   totalTestCases?: number
@@ -26,6 +39,8 @@ export interface Submission {
 
   destination?: SubmissionDestination
   syncStatus?: SyncStatus
+  githubFileUrl?: string
+  githubReadmeUrl?: string
 
   createdAt?: number
 }

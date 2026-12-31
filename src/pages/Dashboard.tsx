@@ -1,3 +1,4 @@
+
 import Header from '../components/Header'
 import StatsOverview from '../components/StatsOverview'
 import RecentSubmissions from '../components/RecentSubmissions'
@@ -5,18 +6,43 @@ import DestinationSelector from '../components/DestinationSelector'
 import Footer from '../components/Footer'
 import { useSubmissions } from '../hooks/useSubmissions'
 import { useDestination } from '../hooks/useDestination'
+import GitHubConnection from '../components/GitHubConnection'
 
 interface DashboardProps {
     mode?: 'dashboard' | 'panel'
     submissionId?: string
 }
 
-export default function Dashboard({ mode = 'dashboard', submissionId }: DashboardProps) {
+export default function Dashboard({
+    mode = 'dashboard',
+    submissionId,
+}: DashboardProps) {
+    const { submissions, loading } = useSubmissions()
 
-    const { submissions, loading } = useSubmissions();
     const activeSubmission = submissions.find(
         submission => submission.submissionId === submissionId
     )
+
+    const {
+        selectedRepo,
+        folder,
+        saved,
+        settingsLoaded,
+        repositories,
+        repositoriesLoaded,
+        folders,
+        foldersLoading,
+        foldersError,
+        handleRepositoryChange,
+        handleFolderChange,
+        saveDestination,
+        saveForSubmission,
+        setDefaultRepository,
+        syncing,
+        syncError,
+        syncSuccess,
+    } = useDestination()
+
     const handleSaveDestination = () => {
         if (mode === 'panel') {
             if (activeSubmission) {
@@ -27,19 +53,6 @@ export default function Dashboard({ mode = 'dashboard', submissionId }: Dashboar
 
         void saveDestination()
     }
-    const {
-        selectedRepo,
-        folder,
-        saved,
-        settingsLoaded,
-        repositories,
-        repositoriesLoaded,
-        handleRepositoryChange,
-        handleFolderChange,
-        saveDestination,
-        saveForSubmission,
-        setDefaultRepository,
-    } = useDestination()
 
     const pendingCount = submissions.filter(
         submission => submission.syncStatus === 'PENDING'
@@ -53,11 +66,11 @@ export default function Dashboard({ mode = 'dashboard', submissionId }: Dashboar
         submission => submission.syncStatus === 'FAILED'
     ).length
 
-
     return (
         <main className="min-h-[560px] w-[380px] bg-[#07111d] p-5 text-slate-100">
-            {/* Header */}
             <Header />
+
+            <GitHubConnection />
 
             {mode === 'panel' && (
                 <section className="mb-4 rounded-lg border border-[#26394b] bg-[#0b1624] p-3">
@@ -86,27 +99,37 @@ export default function Dashboard({ mode = 'dashboard', submissionId }: Dashboar
                 </section>
             )}
 
-            {/* Repository configuration */}
             <DestinationSelector
+                mode={mode}
                 repositories={repositories}
                 selectedRepo={selectedRepo}
                 folder={folder}
                 saved={saved}
                 repositoriesLoaded={repositoriesLoaded}
                 settingsLoaded={settingsLoaded}
+                folders={folders}
+                foldersLoading={foldersLoading}
+                foldersError={foldersError}
                 onRepositoryChange={handleRepositoryChange}
                 onFolderChange={handleFolderChange}
                 onSave={handleSaveDestination}
                 onSetDefault={setDefaultRepository}
+                syncing={syncing}
+                syncError={syncError}
+                syncSuccess={syncSuccess}
             />
 
-            {/* Submission overview */}
-            <StatsOverview pendingCount={pendingCount} syncedCount={syncedCount} failedCount={failedCount} />
+            <StatsOverview
+                pendingCount={pendingCount}
+                syncedCount={syncedCount}
+                failedCount={failedCount}
+            />
 
-            {/* Recent submission list */}
-            <RecentSubmissions submissions={submissions} loading={loading} />
+            <RecentSubmissions
+                submissions={submissions}
+                loading={loading}
+            />
 
-            {/* Footer */}
             <Footer />
         </main>
     )

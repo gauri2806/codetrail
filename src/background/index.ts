@@ -1,21 +1,275 @@
 
 import type { Submission } from '../types/submission'
 import { generateCodeHash } from '../services/hash.service'
+import { syncSubmission } from '../services/github-sync.service'
 
 chrome.runtime.onInstalled.addListener(() => {
     console.log('CodeTrail installed successfully!')
 })
 
+
+const GITHUB_AUTH_ALARM = 'github-auth-poll'
+
+interface GitHubAuthTransaction {
+    transactionId: string
+    pollToken: string
+}
+
+async function pollGitHubAuthorization() {
+    try {
+        const result = await chrome.storage.local.get(
+            'githubAuthTransaction',
+        )
+
+        const transaction = result.githubAuthTransaction as
+            | GitHubAuthTransaction
+            | undefined
+
+        if (!transaction) {
+            await chrome.alarms.clear(GITHUB_AUTH_ALARM)
+            return
+        }
+
+        const response = await fetch(
+            'http://127.0.0.1:4000/auth/github/poll',
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(transaction),
+            },
+        )
+
+        if (response.status === 401) {
+            await chrome.storage.local.remove(
+                'githubAuthTransaction',
+            )
+            await chrome.alarms.clear(GITHUB_AUTH_ALARM)
+
+            console.warn(
+                'CodeTrail: GitHub authorization expired or invalid.',
+            )
+            return
+        }
+
+        if (!response.ok) {
+            throw new Error('GitHub authorization polling failed.')
+        }
+
+        const data = await response.json()
+
+        if (data.status === 'PENDING') {
+            return
+        }
+
+        if (
+            data.status === 'COMPLETED' &&
+            typeof data.sessionToken === 'string'
+        ) {
+            await chrome.storage.local.set({
+                githubSessionToken: data.sessionToken,
+            })
+
+            await chrome.storage.local.remove(
+                'githubAuthTransaction',
+            )
+
+            await chrome.alarms.clear(GITHUB_AUTH_ALARM)
+
+            console.log(
+                'CodeTrail: GitHub authentication completed.',
+            )
+        }
+    } catch (error) {
+        // Keep the alarm active so a temporary network failure
+        // does not immediately terminate the authorization flow.
+        console.error(
+            'CodeTrail: Authorization polling error',
+            error,
+        )
+    }
+}
+
+// Chrome can wake the service worker when this alarm fires.
+chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === GITHUB_AUTH_ALARM) {
+        pollGitHubAuthorization()
+    }
+})
+
+
 chrome.runtime.onMessage.addListener(
     (message, sender, sendResponse) => {
-        // Only accept messages from TakeUForward tabs.
+        // Handle GitHub authentication requests from CodeTrail pages.
+        if (message.type === 'START_GITHUB_AUTH') {
+            // Only accept messages from this extension.
+            if (sender.id !== chrome.runtime.id) {
+                sendResponse({
+                    success: false,
+                    error: 'Unauthorized sender',
+                })
+                return false
+            }
+
+            const startGitHubAuth = async () => {
+                try {
+                    const response = await fetch(
+                        'http://127.0.0.1:4000/auth/github/start',
+                        {
+                            method: 'POST',
+                        },
+                    )
+
+                    if (!response.ok) {
+                        throw new Error(
+                            'Failed to start GitHub authorization',
+                        )
+                    }
+
+                    const data = await response.json()
+
+                    if (
+                        !data.success ||
+                        !data.transactionId ||
+                        !data.pollToken ||
+                        !data.authorizationUrl
+                    ) {
+                        throw new Error(
+                            'Invalid authorization response',
+                        )
+                    }
+
+                    // Clear any previous authorization polling alarm.
+                    await chrome.alarms.clear(GITHUB_AUTH_ALARM)
+
+                    // Store transaction details for authorization polling.
+                    await chrome.storage.local.set({
+                        githubAuthTransaction: {
+                            transactionId: data.transactionId,
+                            pollToken: data.pollToken,
+                        },
+                    })
+
+                    await chrome.alarms.create(GITHUB_AUTH_ALARM, {
+                        delayInMinutes: 0.5,
+                        periodInMinutes: 0.5,
+                    })
+
+                    // Open GitHub authorization in a new tab.
+                    await chrome.tabs.create({
+                        url: data.authorizationUrl,
+                    })
+
+                    sendResponse({
+                        success: true,
+                    })
+                } catch (error) {
+                    console.error(
+                        'CodeTrail: GitHub authorization failed to start',
+                        error,
+                    )
+
+                    sendResponse({
+                        success: false,
+                        error: 'Could not start GitHub authorization',
+                    })
+                }
+            }
+
+            startGitHubAuth()
+            return true
+        }
+
+        // Handle GitHub solution sync requests from the extension.
+        if (message.type === 'SYNC_SUBMISSION') {
+            if (sender.id !== chrome.runtime.id) {
+                sendResponse({
+                    success: false,
+                    error: 'Unauthorized sender',
+                })
+                return false
+            }
+
+            const syncAcceptedSubmission = async () => {
+                try {
+                    const submissionId = message.payload?.submissionId
+
+                    if (typeof submissionId !== 'string' || !submissionId) {
+                        throw new Error('Invalid submission ID.')
+                    }
+
+                    const key = `submission:${submissionId}`
+                    const result = await chrome.storage.local.get(key)
+
+                    const submission = result[key] as Submission | undefined
+
+                    if (!submission) {
+                        throw new Error('Submission not found.')
+                    }
+
+                    const syncResult = await syncSubmission(submission)
+
+                    const updatedSubmission: Submission = {
+                        ...submission,
+                        syncStatus: 'SYNCED',
+                        githubFileUrl: syncResult.fileUrl,
+                        githubReadmeUrl: syncResult.readmeUrl,
+                    }
+
+                    await chrome.storage.local.set({
+                        [key]: updatedSubmission,
+                    })
+
+                    console.log('CodeTrail: GitHub sync completed.', syncResult)
+
+                    sendResponse({
+                        success: true,
+                        message: syncResult.message,
+                        fileUrl: syncResult.fileUrl,
+                        readmeUrl: syncResult.readmeUrl,
+                    })
+                } catch (error) {
+                    console.error('CodeTrail: GitHub sync failed.', error)
+
+                    const submissionId = message.payload?.submissionId
+
+                    if (typeof submissionId === 'string') {
+                        const key = `submission:${submissionId}`
+                        const result = await chrome.storage.local.get(key)
+                        const submission = result[key] as Submission | undefined
+
+                        if (submission) {
+                            await chrome.storage.local.set({
+                                [key]: {
+                                    ...submission,
+                                    syncStatus: 'FAILED',
+                                },
+                            })
+                        }
+                    }
+
+                    sendResponse({
+                        success: false,
+                        error: error instanceof Error
+                            ? error.message
+                            : 'GitHub sync failed.',
+                    })
+                }
+            }
+
+            void syncAcceptedSubmission()
+            return true
+        }
+
+        // Only accept submission messages from TakeUForward tabs.
         if (!sender.url?.startsWith('https://takeuforward.org/')) {
             return false
         }
 
         const payload = message.payload
 
-        // Handle new submission
+        // Handle new submission.
         if (message.type === 'SUBMISSION_CREATED') {
             if (
                 !payload?.submissionId ||
@@ -46,11 +300,17 @@ chrome.runtime.onMessage.addListener(
                         [key]: submission,
                     })
 
-                    console.log('CodeTrail: Submission saved', submission)
+                    console.log(
+                        'CodeTrail: Submission saved',
+                        submission,
+                    )
 
                     sendResponse({ success: true })
                 } catch (error) {
-                    console.error('CodeTrail: Failed to save submission', error)
+                    console.error(
+                        'CodeTrail: Failed to save submission',
+                        error,
+                    )
 
                     sendResponse({
                         success: false,
@@ -63,7 +323,7 @@ chrome.runtime.onMessage.addListener(
             return true
         }
 
-        // Handle submission result
+        // Handle submission result.
         if (message.type === 'SUBMISSION_RESULT') {
             if (
                 !payload?.submissionId ||
@@ -95,7 +355,10 @@ chrome.runtime.onMessage.addListener(
                 }
 
                 if (!payload.completed) {
-                    sendResponse({ success: true, pending: true })
+                    sendResponse({
+                        success: true,
+                        pending: true,
+                    })
                     return
                 }
 
@@ -113,7 +376,8 @@ chrome.runtime.onMessage.addListener(
                             : undefined,
                 }
 
-                const wasAlreadyAccepted = submission.status === 'ACCEPTED'
+                const wasAlreadyAccepted =
+                    submission.status === 'ACCEPTED'
 
                 chrome.storage.local.set(
                     { [key]: updatedSubmission },

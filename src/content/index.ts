@@ -11,6 +11,86 @@ script.onload = () => {
 
 (document.head || document.documentElement).appendChild(script)
 
+// Problem details extracted from the TakeUForward page.
+interface ProblemDetails {
+    problemNumber: string
+    title: string
+    statement: string
+    examples: string[]
+    constraints: string[]
+}
+
+// Extract problem details from the current page.
+function extractProblemDetails(): ProblemDetails | null {
+    const problemPanel = document.querySelector(
+        '[data-tufy-selectable]'
+    )
+
+    if (!problemPanel) return null
+
+    // Extract problem number and title.
+    const titleElement = problemPanel.querySelector('h1')
+    const titleText = titleElement?.innerText.trim() ?? ''
+
+    const titleMatch = titleText.match(/^(\d+)\.\s*(.+)$/)
+
+    if (!titleMatch) return null
+
+    // Extract the main problem statement.
+    const statementElement = problemPanel.querySelector(
+        ':scope > div > [class*="__richText"]'
+    )
+
+    const statement = statementElement?.textContent.trim() ?? ''
+
+    // Extract examples.
+    const examples = Array.from(
+        problemPanel.querySelectorAll('section')
+    )
+        .filter(section => {
+            const heading = section.querySelector('h3')
+                ?.innerText.trim() ?? ''
+
+            return /^Example\s+\d+/i.test(heading)
+        })
+        .map(section => {
+            const heading = section.querySelector('h3')
+                ?.innerText.trim() ?? ''
+
+            const content = section.querySelector(
+                '[class*="__richText"]'
+            )?.textContent.trim() ?? ''
+
+            return `${heading}\n${content}`
+        })
+
+    // Extract constraints.
+    const constraintsSection = Array.from(
+        problemPanel.querySelectorAll('section')
+    ).find(section => {
+        const heading = section.querySelector('h3')
+            ?.innerText.trim() ?? ''
+
+        return /^Constraints:?$/i.test(heading)
+    })
+
+    const constraints = constraintsSection
+        ? Array.from(
+            constraintsSection.querySelectorAll(
+                '[class*="__constraintsBox"] li'
+            )
+        ).map(item => item.textContent?.trim() ?? '')
+        : []
+
+    return {
+        problemNumber: titleMatch[1],
+        title: titleMatch[2],
+        statement,
+        examples,
+        constraints,
+    }
+}
+
 // Create the floating CodeTrail panel.
 function openCodeTrailPanel(submissionId: string) {
     // Remove an existing panel before opening another.
@@ -101,9 +181,26 @@ window.addEventListener('message', (event) => {
     ) {
         console.log('CodeTrail detected:', message)
 
+        // Temporary test: inspect extracted problem details.
+        if (message.type === 'SUBMISSION_CREATED') {
+            console.log(
+                'CodeTrail: Extracted problem details:',
+                extractProblemDetails()
+            )
+        }
+
+        const problemDetails =
+            message.type === 'SUBMISSION_CREATED'
+                ? extractProblemDetails()
+                : undefined
+
         chrome.runtime.sendMessage({
             type: message.type,
-            payload: message.payload,
+            payload: {
+                ...message.payload,
+                problemDetails,
+                problemUrl: window.location.href,
+            },
         })
     }
 })

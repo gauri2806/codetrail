@@ -11,11 +11,13 @@
         "type": "module"
     },
     "permissions": [
-        "storage"
+        "storage",
+        "alarms"
     ],
     "host_permissions": [
         "https://takeuforward.org/*",
-        "https://backend-go.takeuforward.org/*"
+        "https://backend-go.takeuforward.org/*",
+        "http://127.0.0.1:4000/*"
     ],
     "content_scripts": [
         {
