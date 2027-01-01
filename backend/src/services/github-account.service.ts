@@ -77,3 +77,35 @@ export function getGitHubAccount(
         refreshTokenExpiresAt: row.refresh_token_expires_at,
     }
 }
+
+export function updateGitHubTokens(
+    githubUserId: number,
+    accessToken: string,
+    refreshToken: string,
+    accessTokenExpiresAt: number,
+    refreshTokenExpiresAt: number,
+): void {
+    const statement = db.prepare(`
+        UPDATE github_accounts
+        SET
+            access_token_encrypted = ?,
+            refresh_token_encrypted = ?,
+            access_token_expires_at = ?,
+            refresh_token_expires_at = ?,
+            updated_at = ?
+        WHERE github_user_id = ?
+    `)
+
+    const result = statement.run(
+        encryptToken(accessToken),
+        encryptToken(refreshToken),
+        accessTokenExpiresAt,
+        refreshTokenExpiresAt,
+        Date.now(),
+        githubUserId,
+    )
+
+    if (result.changes !== 1) {
+        throw new Error('Failed to update GitHub tokens.')
+    }
+}

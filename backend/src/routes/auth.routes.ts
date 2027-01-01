@@ -1,8 +1,13 @@
 
 import { Router } from 'express'
 import { createHash, randomBytes } from 'node:crypto'
-import { saveGitHubAccount, getGitHubAccount } from '../services/github-account.service.js'
-import { completeAuthTransaction, createAuthTransaction, consumeAuthTransaction } from '../services/auth-handoff.service.js'
+import { saveGitHubAccount } from '../services/github-account.service.js'
+import { fetchGitHubWithAuth } from '../services/github-token.service.js'
+import {
+    completeAuthTransaction,
+    createAuthTransaction,
+    consumeAuthTransaction,
+} from '../services/auth-handoff.service.js'
 import { authenticateSession } from '../middleware/auth.middleware.js'
 
 const router = Router()
@@ -238,37 +243,14 @@ router.get('/github/me', authenticateSession, (_req, res) => {
     })
 })
 
-
+// Fetch authenticated user's GitHub repositories.
 router.get('/github/repos', authenticateSession, async (_req, res) => {
     try {
         const githubUserId = res.locals.githubUserId as number
 
-        // Retrieve the authenticated user's GitHub access token.
-        const account = getGitHubAccount(githubUserId)
-
-        if (!account) {
-            return res.status(404).json({
-                success: false,
-                message: 'GitHub account not found.',
-            })
-        }
-
-        console.log('CodeTrail token diagnostics:', {
+        const response = await fetchGitHubWithAuth(
             githubUserId,
-            accessTokenExpired: account.accessTokenExpiresAt <= Date.now(),
-            refreshTokenExpired: account.refreshTokenExpiresAt <= Date.now(),
-        })
-
-        // Fetch repositories accessible through the GitHub account.
-        const response = await fetch(
             'https://api.github.com/user/repos?sort=updated&per_page=100',
-            {
-                headers: {
-                    Accept: 'application/vnd.github+json',
-                    Authorization: `Bearer ${account.accessToken}`,
-                    'X-GitHub-Api-Version': '2022-11-28',
-                },
-            },
         )
 
         if (!response.ok) {
@@ -319,43 +301,35 @@ router.get('/github/repos', authenticateSession, async (_req, res) => {
     }
 })
 
-
+// Fetch folders from a selected GitHub repository.
 router.get(
     '/github/repos/:owner/:repo/folders',
     authenticateSession,
     async (req, res) => {
         try {
             const githubUserId = res.locals.githubUserId as number
-            const owner = Array.isArray(req.params.owner) ? req.params.owner[0] : req.params.owner
-            const repo = Array.isArray(req.params.repo) ? req.params.repo[0] : req.params.repo
 
-            if (!/^[a-zA-Z0-9-]+$/.test(owner) || !/^[a-zA-Z0-9._-]+$/.test(repo)) {
+            const owner = Array.isArray(req.params.owner)
+                ? req.params.owner[0]
+                : req.params.owner
+
+            const repo = Array.isArray(req.params.repo)
+                ? req.params.repo[0]
+                : req.params.repo
+
+            if (
+                !/^[a-zA-Z0-9-]+$/.test(owner) ||
+                !/^[a-zA-Z0-9._-]+$/.test(repo)
+            ) {
                 return res.status(400).json({
                     success: false,
                     message: 'Invalid repository details.',
                 })
             }
 
-            const account = getGitHubAccount(githubUserId)
-
-            if (!account) {
-                return res.status(404).json({
-                    success: false,
-                    message: 'GitHub account not found.',
-                })
-            }
-
-            // Verify that the repository belongs to the requested owner
-            // and retrieve its default branch.
-            const repositoryResponse = await fetch(
+            const repositoryResponse = await fetchGitHubWithAuth(
+                githubUserId,
                 `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-                {
-                    headers: {
-                        Accept: 'application/vnd.github+json',
-                        Authorization: `Bearer ${account.accessToken}`,
-                        'X-GitHub-Api-Version': '2022-11-28',
-                    },
-                },
             )
 
             if (!repositoryResponse.ok) {
@@ -365,19 +339,14 @@ router.get(
                 })
             }
 
-            const repositoryData = await repositoryResponse.json() as {
-                default_branch: string
-            }
+            const repositoryData =
+                await repositoryResponse.json() as {
+                    default_branch: string
+                }
 
-            const treeResponse = await fetch(
+            const treeResponse = await fetchGitHubWithAuth(
+                githubUserId,
                 `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(repositoryData.default_branch)}?recursive=1`,
-                {
-                    headers: {
-                        Accept: 'application/vnd.github+json',
-                        Authorization: `Bearer ${account.accessToken}`,
-                        'X-GitHub-Api-Version': '2022-11-28',
-                    },
-                },
             )
 
             if (!treeResponse.ok) {
@@ -418,6 +387,5 @@ router.get(
         }
     },
 )
-
 
 export default router
