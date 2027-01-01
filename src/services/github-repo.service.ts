@@ -27,7 +27,17 @@ export async function fetchGitHubRepositories(): Promise<Repository[]> {
     })
 
     if (!response.ok) {
-        throw new Error('Failed to fetch GitHub repositories.')
+        const errorBody = await response.text()
+
+        console.error('CodeTrail: GitHub repositories API failed', {
+            status: response.status,
+            statusText: response.statusText,
+            body: errorBody,
+        })
+
+        throw new Error(
+            `Failed to fetch GitHub repositories (${response.status})`
+        )
     }
 
     const data = await response.json() as {

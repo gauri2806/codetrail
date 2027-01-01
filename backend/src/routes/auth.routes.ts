@@ -253,6 +253,12 @@ router.get('/github/repos', authenticateSession, async (_req, res) => {
             })
         }
 
+        console.log('CodeTrail token diagnostics:', {
+            githubUserId,
+            accessTokenExpired: account.accessTokenExpiresAt <= Date.now(),
+            refreshTokenExpired: account.refreshTokenExpiresAt <= Date.now(),
+        })
+
         // Fetch repositories accessible through the GitHub account.
         const response = await fetch(
             'https://api.github.com/user/repos?sort=updated&per_page=100',
